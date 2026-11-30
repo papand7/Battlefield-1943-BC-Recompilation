@@ -7,6 +7,9 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "xenia/base/logging.h"
 #include "xenia/ui/vulkan/vulkan_device.h"
@@ -31,6 +34,30 @@ NVSDK_NGX_Parameter* params = nullptr;
 NVSDK_NGX_Handle* feature = nullptr;
 uint32_t feature_render_w = 0, feature_render_h = 0, feature_display_w = 0, feature_display_h = 0;
 
+#ifndef _WIN32
+// Linux: libnvidia-ngx-dlss.so is next to the exe (the driver's NGX looks in
+// the paths given here as well as its own).
+const NVSDK_NGX_FeatureCommonInfo* CommonInfo() {
+  static std::wstring dir;
+  static const wchar_t* paths[1];
+  static NVSDK_NGX_FeatureCommonInfo info = {};
+  if (dir.empty()) {
+    char buf[4096];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    std::string exe = n > 0 ? std::string(buf, size_t(n)) : std::string(".");
+    size_t slash = exe.rfind('/');
+    std::string d = slash == std::string::npos ? std::string(".") : exe.substr(0, slash);
+    dir.assign(d.begin(), d.end());
+    paths[0] = dir.c_str();
+    info.PathListInfo.Path = paths;
+    info.PathListInfo.Length = 1;
+  }
+  return &info;
+}
+#else
+const NVSDK_NGX_FeatureCommonInfo* CommonInfo() { return nullptr; }
+#endif
+
 NVSDK_NGX_FeatureDiscoveryInfo Discovery() {
   NVSDK_NGX_FeatureDiscoveryInfo info = {};
   info.SDKVersion = NVSDK_NGX_Version_API;
@@ -40,6 +67,7 @@ NVSDK_NGX_FeatureDiscoveryInfo Discovery() {
   info.Identifier.v.ProjectDesc.EngineType = NVSDK_NGX_ENGINE_TYPE_CUSTOM;
   info.Identifier.v.ProjectDesc.EngineVersion = kEngineVersion;
   info.ApplicationDataPath = kDataPath;
+  info.FeatureInfo = CommonInfo();
   return info;
 }
 

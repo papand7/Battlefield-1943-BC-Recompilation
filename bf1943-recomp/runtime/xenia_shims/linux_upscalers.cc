@@ -1,8 +1,8 @@
-// Linux: FSR 3 and DLSS come as Windows libraries only (bf_fsr3.cc loads
-// amd_fidelityfx_loader_vk.dll, bf_dlss.cc NVIDIA's NGX), so here they are
-// not available: the presenter's FSR 1 / CAS / bilinear output is used.
-// (Only with them in the tree: nothing calls these otherwise.)
-#if !defined(_WIN32) && __has_include("xenia/gpu/vulkan/bf_dlss.h")
+// Linux without NVIDIA's DLSS SDK (tools/fetch_dlss.py; game/linux's CMake
+// defines BF_LINUX_DLSS and builds bf_fsr3.cc and bf_dlss.cc when it is there):
+// no FSR 3 or DLSS, the presenter's FSR 1 / CAS / bilinear output is used.
+// (FSR 3 itself is Windows-only either way: AMD's library is a DLL.)
+#if !defined(_WIN32) && !defined(BF_LINUX_DLSS) && __has_include("xenia/gpu/vulkan/bf_dlss.h")
 #include "xenia/gpu/vulkan/bf_dlss.h"
 #include "xenia/gpu/vulkan/bf_fsr3.h"
 
@@ -24,4 +24,4 @@ void Jitter(uint32_t, uint32_t, uint32_t, float& x, float& y) { x = y = 0.0f; }
 void Shutdown(const ui::vulkan::VulkanDevice*) {}
 }  // namespace bfdlss
 }  // namespace xe::gpu
-#endif  // !_WIN32 && bf_dlss.h
+#endif  // !_WIN32 && !BF_LINUX_DLSS && bf_dlss.h
