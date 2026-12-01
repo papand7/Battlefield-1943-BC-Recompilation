@@ -69,7 +69,10 @@ function prepareSources() {
 prepareSources();
 setup.version = app.getVersion();  // stamped on each game's build (.built-version)
 // Started by the previous launcher after an update: it is removed once it quit.
-update.removeOld(process.argv, process.env.PORTABLE_EXECUTABLE_FILE);
+const ownLauncher = () => process.platform === 'linux' ? process.env.APPIMAGE
+  : process.platform === 'win32' ? process.env.PORTABLE_EXECUTABLE_FILE : null;
+// Keep the previous Linux AppImage for rollback; Windows retains its old behavior.
+if (process.platform === 'win32') update.removeOld(process.argv, ownLauncher());
 // A build of an older version in the install folder: rebuilt (UPDATE) before playing.
 function outdated(exe) {
   if (!installRoot || !exe || !path.resolve(exe).startsWith(path.resolve(installRoot))) return false;
@@ -601,7 +604,7 @@ ipcMain.handle('save-settings', (_, s) => (save({ ...load(), ...s }), {}));
 // Self-update (update.js): only the single-exe release can replace itself.
 let pendingUpdate = null;
 ipcMain.handle('update-check', async () => {
-  const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+  const exe = ownLauncher();
   if (!app.isPackaged || !exe) return { available: false };
   try {
     pendingUpdate = await update.check(app.getVersion());
@@ -612,13 +615,23 @@ ipcMain.handle('update-check', async () => {
   }
 });
 ipcMain.handle('update-run', async () => {
-  const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+  const exe = ownLauncher();
   if (!pendingUpdate || !exe) return { error: 'No update to install.' };
   if (setupRunning) return { error: 'Setup is running: update after it.' };
   try {
     const next = await update.download(pendingUpdate, path.dirname(exe),
       (p) => win.webContents.send('update-event', { progress: p }));
-    spawn(next, ['--updated-from', exe], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).unref();
+    const env = { ...process.env };
+    if (process.platform === 'linux') {
+      // The new AppImage must mount itself, not inherit the old one's mount.
+      for (const key of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete env[key];
+    }
+    const child = spawn(next, ['--updated-from', exe], { detached: true, stdio: 'ignore', cwd: path.dirname(exe), env });
+    await new Promise((resolve, reject) => {
+      child.once('spawn', resolve);
+      child.once('error', reject);
+    });
+    child.unref();
     setTimeout(() => app.quit(), 300);
     return {};
   } catch (e) {

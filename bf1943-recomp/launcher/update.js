@@ -14,7 +14,15 @@ const fs = require('fs');
 const path = require('path');
 
 const kRepo = 'papand7/Battlefield-Recompilation-Project';
-const kAsset = /^BattlefieldLauncher-(\d+\.\d+\.\d+)\.exe$/;
+function assetPattern(platform = process.platform) {
+  if (platform === 'win32') return /^BattlefieldLauncher-(\d+\.\d+\.\d+)\.exe$/;
+  if (platform === 'linux') return /^BattlefieldLauncher-(\d+\.\d+\.\d+)-x86_64\.AppImage$/;
+  return null;
+}
+function releaseAsset(release, platform = process.platform) {
+  const pattern = assetPattern(platform);
+  return pattern ? (release.assets || []).find((a) => pattern.test(a.name)) || null : null;
+}
 
 function get(url, onResponse, redirects = 5) {
   return new Promise((resolve, reject) => {
@@ -52,9 +60,9 @@ function newer(a, b) {  // "1.2.3" > "1.2.0"
 // The latest release, if it is newer than `version`: {version, name, url, size, sha256 | null, notes}.
 async function check(version) {
   const release = JSON.parse(await getText(`https://api.github.com/repos/${kRepo}/releases/latest`));
-  const asset = (release.assets || []).find((a) => kAsset.test(a.name));
+  const asset = releaseAsset(release);
   if (!asset) return null;
-  const v = asset.name.match(kAsset)[1];
+  const v = asset.name.match(assetPattern())[1];
   if (!newer(v, version)) return null;
   let sha256 = typeof asset.digest === 'string' && asset.digest.startsWith('sha256:') ? asset.digest.slice(7) : null;
   if (!sha256) {  // a SHA256SUMS.txt in the release: "<hex>  <file name>" lines
@@ -95,6 +103,7 @@ async function download(update, dir, progress) {
     fs.rmSync(part, { force: true });
     throw new Error('The download does not match its checksum: not installed.');
   }
+  if (process.platform === 'linux') fs.chmodSync(part, 0o755);
   fs.rmSync(final, { force: true });
   fs.renameSync(part, final);
   return final;
@@ -106,7 +115,8 @@ function removeOld(argv, ownExe) {
   const i = argv.indexOf('--updated-from');
   if (i < 0 || !argv[i + 1]) return;
   const old = path.resolve(argv[i + 1]);
-  if (!ownExe || path.dirname(old) !== path.dirname(path.resolve(ownExe)) || !kAsset.test(path.basename(old)) ||
+  const pattern = assetPattern();
+  if (!pattern || !ownExe || path.dirname(old) !== path.dirname(path.resolve(ownExe)) || !pattern.test(path.basename(old)) ||
       path.resolve(ownExe) === old) return;
   let tries = 0;
   const attempt = () => {
@@ -115,4 +125,4 @@ function removeOld(argv, ownExe) {
   setTimeout(attempt, 1000);
 }
 
-module.exports = { check, download, removeOld, newer };
+module.exports = { check, download, removeOld, newer, releaseAsset };

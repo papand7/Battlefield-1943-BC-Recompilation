@@ -70,7 +70,7 @@ function run(cmd, args, opts, onLine) {
 }
 
 // Keep the privileged command independent of build output and the user's PATH.
- // The package lists mirror build_linux.sh's client dependency lists.
+// The package lists mirror build_linux.sh's client dependency lists.
 const kPackages = {
   apt: ["clang","cmake","ninja-build","python3","pkg-config","build-essential","glslang-tools","spirv-tools","libvulkan-dev","libx11-dev","libx11-xcb-dev","libxcb1-dev","libxext-dev","libxrandr-dev","libxcursor-dev","libxi-dev","libxss-dev","libxfixes-dev","libxkbcommon-dev","libwayland-dev","wayland-protocols","libdecor-0-dev","libasound2-dev","libpulse-dev","libpipewire-0.3-dev","libudev-dev","libdbus-1-dev"],
   dnf: ["clang","cmake","ninja-build","python3","pkgconf-pkg-config","gcc-c++","glslang","spirv-tools","vulkan-headers","vulkan-loader-devel","libX11-devel","libxcb-devel","libXext-devel","libXrandr-devel","libXcursor-devel","libXi-devel","libXScrnSaver-devel","libXfixes-devel","libxkbcommon-devel","wayland-devel","wayland-protocols-devel","libdecor-devel","alsa-lib-devel","pulseaudio-libs-devel","pipewire-devel","systemd-devel","dbus-devel"],
@@ -115,7 +115,7 @@ function systemDependencyCommand(bootstrap) {
 async function installDependencies(bootstrap, log) {
   const install = systemDependencyCommand(bootstrap);
   if (!install) throw new Error('Automatic package installation is not supported on this system. Install the missing tools using your system package manager, then press INSTALL again.');
-  const manual = 'Run this in a terminal, then press INSTALL again:\\n  sudo ' + install.join(' ');
+  const manual = 'Run this in a terminal, then press INSTALL again:\n  sudo ' + install.join(' ');
   for (const executable of ['/usr/bin/pkexec', install[0]]) {
     try { fs.accessSync(executable, fs.constants.X_OK); }
     catch { throw new Error(executable + ' is unavailable. ' + manual); }
@@ -125,8 +125,8 @@ async function installDependencies(bootstrap, log) {
   // No shell, no arbitrary arguments taken from logs. Only the package manager
   // is elevated; recompilation and all other launcher steps stay unprivileged.
   const rc = await run('/usr/bin/pkexec', install, { cwd: '/' }, log)
-    .catch((e) => { throw new Error(e.message + '\\n' + manual); });
-  if (rc !== 0) throw new Error('Package installation failed or was cancelled (exit ' + rc + ').\\n' + manual);
+    .catch((e) => { throw new Error(e.message + '\n' + manual); });
+  if (rc !== 0) throw new Error('Package installation failed or was cancelled (exit ' + rc + ').\n' + manual);
 }
 
 // build_linux.sh's steps on the window's four (its own check of the game files
