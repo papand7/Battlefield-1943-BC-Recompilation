@@ -10,6 +10,7 @@ const rows = [
   ['preset', 'Look', [['Stock', 'stock'], ['Enhanced', 'enhanced'], ['Vivid', 'vivid'], ['Toon', 'toon'], ['Noir', 'noir'], ['WW2', 'ww2']]],
   ['frameRate', 'Frame rate', [['60', '60'], ['120', '120'], ['144', '144'], ['Max', '0']]],
   ['shadowDetail', 'Shadow detail', [['Low', 'low'], ['Medium', 'medium'], ['High', 'high'], ['Ultra', 'ultra']]],
+  ['shadowDistance', 'Shadow distance', [['Original', 'original'], ['Medium', 'medium'], ['High', 'high'], ['Very high', 'veryhigh']]],
   ['fov', 'Field of view', [['Game', '0'], ['90', '90'], ['95', '95'], ['100', '100'], ['105', '105'], ['110', '110']]],
   // The game's MOTION BLUR (read from these settings): Game is its own blur
   // (explosions, low health); Low / High the view smeared as it turns and moves.

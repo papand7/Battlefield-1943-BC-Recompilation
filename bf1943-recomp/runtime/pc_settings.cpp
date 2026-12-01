@@ -51,6 +51,7 @@ extern std::mutex g_host_map_mutex;  // game_patches.cpp (g_server_name, g_serve
 bool (*rt::g_setting_hidden)(const char* key) = nullptr;
 const wchar_t* (*rt::g_action_name)(int action) = nullptr;
 bool rt::g_film_grain = true;
+float rt::g_shadow_distance_override = 0;
 void (*rt::g_apply_film_grain)() = nullptr;
 
 namespace rt::pcset {
@@ -233,6 +234,12 @@ void Build() {
                      L"The sun's shadows: their sharpness and how far they reach (next start).",
                      {L"LOW", L"MEDIUM", L"HIGH", L"ULTRA"}, {"low", "medium", "high", "ultra"}, 0, true,
                      "shadowDetail"));
+  // How far the sun's shadows reach, on its own (overrides SHADOW DETAIL's
+  // distance; the next level). ORIGINAL: the preset's / the game's.
+  v.push_back(Choice(kGraphics, "shadow_distance", L"SHADOW DISTANCE",
+                     L"How far the sun's shadows reach (next level). ORIGINAL: the game's own. Further ones spread the shadow map thinner and use more cascades.",
+                     {L"ORIGINAL", L"MEDIUM", L"HIGH", L"VERY HIGH"}, {"original", "medium", "high", "veryhigh"}, 0, true,
+                     "shadowDistance"));
   // Effects (the scene effects, live). The defaults are the LOW preset (the
   // launcher's defaults too): a fresh install must not start on the costly ones.
   v.push_back(Choice(kEffects, "quality", L"QUALITY PRESET",
@@ -1561,6 +1568,10 @@ void Load() {
   // This run: the name and frame limit as started; stock stays stock.
   if (Setting* s = Find("name")) s->text = g_gamertag;
   if (Setting* s = Find("fps")) Select(*s, std::to_string(g_max_fps));
+  {
+    const std::string sd = Value("shadow_distance");
+    g_shadow_distance_override = sd == "medium" ? 400.0f : sd == "high" ? 800.0f : sd == "veryhigh" ? 2000.0f : 0.0f;
+  }
   g_running_look = Value("preset") == "stock" ? 0 : 1;
   xe::gpu::pbr::SetPomScale(Value("parallax") == "0" ? 0.0f : 1.0f);
   ApplyLive();

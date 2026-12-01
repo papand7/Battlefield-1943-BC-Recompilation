@@ -20,6 +20,7 @@ const defaults = {
   display: 'windowed',  // --display (fullscreen: borderless on the monitor)
   upscaleQuality: 'off',  // --upscale-quality (with FSR 3 / DLSS / auto)
   frameGen: 'off',      // --frame-gen (AMD FSR 3.1 frame generation, with FSR 3 / DLSS / auto)
+  shadowDistance: 'original',  // SHADOW DISTANCE (pc_settings.ini shadow_distance, read by the game)
   shadowDetail: 'low',   // --shadowmap / --shadow-distance (the game's SHADOW DETAIL)
   fov: '0',             // --fov (0: the game's own)
   aspect: '2',            // ASPECT RATIO on a screen wider than 16:9: 0 bars, 1 stretch, 2 ultrawide

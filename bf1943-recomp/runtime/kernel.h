@@ -238,6 +238,7 @@ extern std::string g_log_settings; // --log-settings A.B,C.D: log these engine s
 extern std::string g_ui_call;      // --ui-call name:args: menu callback fired after the title (testing)
 extern uint32_t g_shadow_size;           // --shadowmap (0 = the game's 1024)
 extern float g_shadow_distance;          // --shadow-distance (default 300; 0 = the game's 100 m)
+extern float g_shadow_distance_override; // SHADOW DISTANCE setting (pc_settings.cpp): metres, 0 = ORIGINAL (the preset/game distance)
 extern float g_lod;                      // --lod N: N times the vegetation detail (default 4, 1 = the game's)
 extern std::string g_overgrowth;         // --overgrowth "Field=value,..." (all OvergrowthSettings copies)
 extern float g_wind_cli;                 // --wind: plant gust metres (-1: the PLANT WIND setting)

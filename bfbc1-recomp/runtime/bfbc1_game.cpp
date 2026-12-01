@@ -1169,7 +1169,7 @@ void rt::ApplyShadowSettings() {
             else if (pass == 0) RT_WARN("worldrender: unknown setting %s", item.c_str());
           }
           if (g_shadow_size) St32(o + 0xA8, g_shadow_size), St32(o + 0x78, g_shadow_size);
-          if (g_shadow_distance > 0) {
+          if (g_shadow_distance > 0 || g_shadow_distance_override > 0) {
             // Bad Company's shadow budgets overflow past 200 m (its own map is
             // about 100 m): further than that and the shadows drop out. ULTRA
             // (the 450 m / 1600 launcher setting) tries 300 m instead;
@@ -1181,6 +1181,18 @@ void rt::ApplyShadowSettings() {
               if (v > 0) clamp = v;
             }
             float distance = std::min(g_shadow_distance, clamp);
+            // SHADOW DISTANCE (pc_settings.cpp): the setting's own distance,
+            // no 200 m clamp, with cascades so the far shadows stay (the game
+            // is built for one 100 m map: the single slice is what overflowed).
+            if (g_shadow_distance_override > 0) {
+              distance = g_shadow_distance_override;
+              clamp = distance;
+              if (Ld32(o + 0x84) < 3) St32(o + 0x84, 3);
+              float weight = 0.85f;
+              uint32_t wu;
+              memcpy(&wu, &weight, 4);
+              St32(o + 0x80, wu);
+            }
             uint32_t d;
             memcpy(&d, &distance, 4);
             St32(o + 0xAC, d);

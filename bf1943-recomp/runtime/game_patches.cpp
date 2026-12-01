@@ -1350,7 +1350,20 @@ void rt::ApplyShadowSettings() {
             else if (pass == 0) RT_WARN("worldrender: unknown setting %s", item.c_str());
           }
           if (g_shadow_size) St32(o + 0xA8, g_shadow_size), St32(o + 0x78, g_shadow_size);
-          if (g_shadow_distance > 0) {
+          if (g_shadow_distance_override > 0) {
+            // SHADOW DISTANCE: the distance on its own, over the preset's. A
+            // far map needs cascades (a 1600 map over 800 m alone is blurry
+            // and its culling drops the far casters): 3 slices, split mostly
+            // logarithmic so the near ones stay sharp.
+            uint32_t d, w;
+            memcpy(&d, &g_shadow_distance_override, 4);
+            St32(o + 0xAC, d);
+            float weight = 0.85f;
+            memcpy(&w, &weight, 4);
+            if (Ld32(o + 0x84) < 3) St32(o + 0x84, 3);
+            St32(o + 0x80, w);
+            if (pass == 0 || pass == 29) RT_INFO("shadows: SHADOW DISTANCE %g m, 3 cascades", g_shadow_distance_override);
+          } else if (g_shadow_distance > 0) {
             uint32_t d;
             memcpy(&d, &g_shadow_distance, 4);
             St32(o + 0xAC, d);
