@@ -177,7 +177,7 @@ DISTRO=
 if [ -r /etc/os-release ]; then
   DISTRO=$( . /etc/os-release; echo "${ID:-} ${ID_LIKE:-}")
 fi
-APT_BASE="clang cmake ninja-build python3 pkg-config build-essential"
+APT_BASE="clang cmake ninja-build python3 python3-venv pkg-config build-essential"
 DNF_BASE="clang cmake ninja-build python3 pkgconf-pkg-config gcc-c++"
 PAC_BASE="clang cmake ninja python pkgconf base-devel"
 APT_CLIENT="glslang-tools spirv-tools libvulkan-dev libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev"
@@ -204,6 +204,13 @@ install_hint() {
   esac
 }
 
+# Reuse a private CMake installed by a previous run. Older distro packages
+# (e.g. CMake 3.22 on Ubuntu 22.04) cannot configure the game.
+CMAKE_PRIVATE="$OUT/cmake-tools"
+if [ "$OS" = Linux ] && [ -x "$CMAKE_PRIVATE/bin/cmake" ]; then
+  export PATH="$CMAKE_PRIVATE/bin:$PATH"
+fi
+
 MISSING=()
 BASE_CMDS="clang clang++ cmake ninja python3 sha1sum"; [ "$OS" = Darwin ] && BASE_CMDS="clang clang++ cmake ninja python3 shasum"
 for c in $BASE_CMDS; do
@@ -214,9 +221,18 @@ if [ $SERVER = 0 ]; then
     command -v "$c" > /dev/null 2>&1 || MISSING+=("command $c")
   done
 fi
+CMAKE_BOOTSTRAP=0
 if command -v cmake > /dev/null 2>&1; then
   v=$(cmake --version | sed -n '1s/[^0-9]*\([0-9][0-9.]*\).*/\1/p')
-  ver_ge "$v" 3.25 || MISSING+=("CMake 3.25 or newer (have $v; also: pip install cmake)")
+  if ! ver_ge "$v" 3.25; then
+    if [ "$OS" = Linux ]; then
+      CMAKE_BOOTSTRAP=1
+      python3 -c 'import venv, ensurepip' 2>/dev/null ||
+        MISSING+=("Python venv/ensurepip for installing CMake 3.25+")
+    else
+      MISSING+=("CMake 3.25 or newer (have $v)")
+    fi
+  fi
 fi
 if command -v clang > /dev/null 2>&1; then
   v=$(clang -dumpversion 2>/dev/null)
@@ -261,6 +277,17 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   install_hint
   die "missing build tools or libraries (see above)"
 fi
+if [ "$CMAKE_BOOTSTRAP" = 1 ]; then
+  echo "Installing a private CMake 3.31.6 (system CMake is too old)"
+  run_log "$LOGS/cmake_bootstrap.log" python3 -m venv "$CMAKE_PRIVATE" ||
+    fail "$LOGS/cmake_bootstrap.log" "could not create the private CMake environment"
+  run_log "$LOGS/cmake_bootstrap.log" "$CMAKE_PRIVATE/bin/python" -m pip --disable-pip-version-check install --only-binary=:all: cmake==3.31.6 ||
+    fail "$LOGS/cmake_bootstrap.log" "could not download compatible CMake"
+  export PATH="$CMAKE_PRIVATE/bin:$PATH"
+fi
+# CMake 4 removed compatibility policies older than 3.5; some bundled
+# third-party projects still declare older minimums.
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
 echo "clang $(clang -dumpversion), $(cmake --version | head -n1), ninja $(ninja --version), $(python3 --version)"
 finish
 

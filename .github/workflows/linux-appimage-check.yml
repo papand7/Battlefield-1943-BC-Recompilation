@@ -6,6 +6,10 @@ on:
     paths:
       - 'bf1943-recomp/launcher/**'
       - 'bf1943-recomp/build_linux.sh'
+      - 'bf1943-recomp/game/linux/**'
+      - 'bfbc1-recomp/game/linux/**'
+      - 'bf1943-recomp/tools/xex_dump/**'
+      - 'bf1943-recomp/thirdparty/**'
       - 'bf1943-recomp/tools/make_release.py'
       - '.github/workflows/linux-appimage-check.yml'
   workflow_dispatch:
@@ -13,7 +17,7 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -45,3 +49,51 @@ jobs:
             ${{ runner.temp }}/out/*.AppImage
             ${{ runner.temp }}/out/SHA256SUMS.txt
           if-no-files-found: error
+
+  cmake:
+    name: Linux CMake and native build tools
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+      - name: Install launcher dependencies
+        run: |
+          sudo apt-get update
+          # Use the same package list that the launcher and build script use.
+          packages=$(sed -n 's/^APT_BASE="\(.*\)"/\1/p; s/^APT_CLIENT="\(.*\)"/\1/p' bf1943-recomp/build_linux.sh)
+          sudo apt-get install -y $packages
+          cmake --version
+          clang --version
+      - name: Test release source layout (without game assets)
+        shell: bash
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          set -euxo pipefail
+          staged="$RUNNER_TEMP/packaged sources"
+          python3 - "$staged" <<'PY'
+          import sys
+          sys.path.insert(0, 'bf1943-recomp/tools')
+          from make_release import stage
+          stage(sys.argv[1])
+          PY
+          root="$staged/src"
+          bc="$staged/src-bfbc1"
+          # Synthetic source files only for CMake graph validation; never shipped.
+          for tree in "$root" "$bc"; do
+            mkdir -p "$tree/generated/ppc"
+            printf 'void cmake_smoke_test() {}\n' > "$tree/generated/ppc/ppc_recomp.0.cpp"
+            printf '// CMake smoke test only\n' > "$tree/generated/ppc/ppc_recomp_shared.h"
+          done
+          args=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)
+          cmake -S "$root/tools/xex_dump" -B "$RUNNER_TEMP/recomp-tools" "${args[@]}"
+          cmake --build "$RUNNER_TEMP/recomp-tools" --target XenonAnalyse XenonRecomp xex_dump -j 2
+          cmake -S "$root/tools/navgen" -B "$RUNNER_TEMP/navgen" "${args[@]}"
+          cmake --build "$RUNNER_TEMP/navgen" -j 2
+          for mode in OFF ON; do
+            cmake -S "$root/game/linux" -B "$RUNNER_TEMP/bf1943-$mode" "${args[@]}" -DBF1943_CLIENT="$mode"
+            cmake -S "$bc/game/linux" -B "$RUNNER_TEMP/bfbc1-$mode" "${args[@]}" -DBFBC1_CLIENT="$mode" -DROOT="$root"
+          done
+          # Validate shaders independently from the guest binary.
+          python3 -I "$root/tools/build_xenia_shaders.py" "$root/thirdparty/xenia/src" "$root/build/xenia_shaders"
