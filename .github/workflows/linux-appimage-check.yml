@@ -1,7 +1,7 @@
 name: Linux AppImage check
 on:
   push:
-    branches: [linux-auto-dependencies]
+    branches: [linux-auto-dependencies, main]
   pull_request:
     paths:
       - 'bf1943-recomp/launcher/**'
@@ -40,7 +40,8 @@ jobs:
       - name: Check packaged AppImage
         run: |
           cd "$RUNNER_TEMP/out"
-          test -s BattlefieldLauncher-0.4.4-x86_64.AppImage
+          version=$(node -p "require('$GITHUB_WORKSPACE/bf1943-recomp/launcher/package.json').version")
+          test -s "BattlefieldLauncher-$version-x86_64.AppImage"
           sha256sum *.AppImage > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -97,3 +98,37 @@ jobs:
           done
           # Validate shaders independently from the guest binary.
           python3 -I "$root/tools/build_xenia_shaders.py" "$root/thirdparty/xenia/src" "$root/build/xenia_shaders"
+
+  publish-linux-044:
+    name: Publish Linux v0.4.4
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [package, cmake]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-linux-v0.4.4
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@v4
+        with:
+          name: BattlefieldLauncher-Linux
+          path: release
+      - name: Publish the verified Linux release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./bf1943-recomp/launcher/package.json').version")
+          [ "$version" = "0.4.4" ] || exit 0
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          if gh release view v0.4.4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v0.4.4 already exists; not overwriting release assets."
+            exit 0
+          fi
+          gh release create v0.4.4 BattlefieldLauncher-0.4.4-x86_64.AppImage SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "v0.4.4 — Linux launcher" \
+            --notes "Linux launcher update: automatic build dependency installation, compatible CMake bootstrap, checksum-verified AppImage updates, and native CMake validation. Original Xbox 360 game files and internet access are still required. Windows and macOS users can continue using v0.4.3. Full game compilation and desktop authentication require testing with the user's own game files."
