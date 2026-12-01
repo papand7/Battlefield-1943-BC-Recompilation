@@ -1,0 +1,134 @@
+name: Linux AppImage check
+on:
+  push:
+    branches: [linux-auto-dependencies, main]
+  pull_request:
+    paths:
+      - 'bf1943-recomp/launcher/**'
+      - 'bf1943-recomp/build_linux.sh'
+      - 'bf1943-recomp/game/linux/**'
+      - 'bfbc1-recomp/game/linux/**'
+      - 'bf1943-recomp/tools/xex_dump/**'
+      - 'bf1943-recomp/thirdparty/**'
+      - 'bf1943-recomp/tools/make_release.py'
+      - '.github/workflows/linux-appimage-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Launcher tests
+        working-directory: bf1943-recomp/launcher
+        run: |
+          node --check main.js
+          node --test tests/*_test.js
+      - run: npm ci
+        working-directory: bf1943-recomp/launcher
+      - name: Build AppImage
+        run: python3 bf1943-recomp/tools/make_release.py "$RUNNER_TEMP/out" --appimage
+      - name: Check packaged AppImage
+        run: |
+          cd "$RUNNER_TEMP/out"
+          version=$(node -p "require('$GITHUB_WORKSPACE/bf1943-recomp/launcher/package.json').version")
+          test -s "BattlefieldLauncher-$version-x86_64.AppImage"
+          sha256sum *.AppImage > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BattlefieldLauncher-Linux
+          path: |
+            ${{ runner.temp }}/out/*.AppImage
+            ${{ runner.temp }}/out/SHA256SUMS.txt
+          if-no-files-found: error
+
+  cmake:
+    name: Linux CMake and native build tools
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+      - name: Install launcher dependencies
+        run: |
+          sudo apt-get update
+          # Use the same package list that the launcher and build script use.
+          packages=$(sed -n 's/^APT_BASE="\(.*\)"/\1/p; s/^APT_CLIENT="\(.*\)"/\1/p' bf1943-recomp/build_linux.sh)
+          sudo apt-get install -y $packages
+          cmake --version
+          clang --version
+      - name: Test release source layout (without game assets)
+        shell: bash
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          set -euxo pipefail
+          staged="$RUNNER_TEMP/packaged sources"
+          python3 - "$staged" <<'PY'
+          import sys
+          sys.path.insert(0, 'bf1943-recomp/tools')
+          from make_release import stage
+          stage(sys.argv[1])
+          PY
+          root="$staged/src"
+          bc="$staged/src-bfbc1"
+          # Synthetic source files only for CMake graph validation; never shipped.
+          for tree in "$root" "$bc"; do
+            mkdir -p "$tree/generated/ppc"
+            printf 'void cmake_smoke_test() {}\n' > "$tree/generated/ppc/ppc_recomp.0.cpp"
+            printf '// CMake smoke test only\n' > "$tree/generated/ppc/ppc_recomp_shared.h"
+          done
+          args=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)
+          cmake -S "$root/tools/xex_dump" -B "$RUNNER_TEMP/recomp-tools" "${args[@]}"
+          cmake --build "$RUNNER_TEMP/recomp-tools" --target XenonAnalyse XenonRecomp xex_dump -j 2
+          cmake -S "$root/tools/navgen" -B "$RUNNER_TEMP/navgen" "${args[@]}"
+          cmake --build "$RUNNER_TEMP/navgen" -j 2
+          for mode in OFF ON; do
+            cmake -S "$root/game/linux" -B "$RUNNER_TEMP/bf1943-$mode" "${args[@]}" -DBF1943_CLIENT="$mode"
+            cmake -S "$bc/game/linux" -B "$RUNNER_TEMP/bfbc1-$mode" "${args[@]}" -DBFBC1_CLIENT="$mode" -DROOT="$root"
+          done
+          # Validate shaders independently from the guest binary.
+          python3 -I "$root/tools/build_xenia_shaders.py" "$root/thirdparty/xenia/src" "$root/build/xenia_shaders"
+
+  publish-linux-044:
+    name: Publish Linux v0.4.4
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [package, cmake]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-linux-v0.4.4
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@v4
+        with:
+          name: BattlefieldLauncher-Linux
+          path: release
+      - name: Publish the verified Linux release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./bf1943-recomp/launcher/package.json').version")
+          [ "$version" = "0.4.4" ] || exit 0
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          if gh release view v0.4.4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v0.4.4 already exists; not overwriting release assets."
+            exit 0
+          fi
+          gh release create v0.4.4 BattlefieldLauncher-0.4.4-x86_64.AppImage SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "v0.4.4 — Linux launcher" \
+            --notes "Linux launcher update: automatic build dependency installation, compatible CMake bootstrap, checksum-verified AppImage updates, and native CMake validation. Original Xbox 360 game files and internet access are still required. Windows and macOS users can continue using v0.4.3. Full game compilation and desktop authentication require testing with the user's own game files."

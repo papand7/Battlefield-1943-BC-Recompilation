@@ -10,7 +10,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const base = require('./setup');
-const { failureSummary, openBuildLog } = require('./buildlog');
+const { openBuildLog } = require('./buildlog');
 
 // Per game: the exe and the build's folder under <root> (the game's folder,
 // setup.js's gameDir: game, game-bfbc1).
@@ -51,31 +51,82 @@ function status(launcherDir, game, searchDir) {
 function run(cmd, args, opts, onLine) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, opts);
-    let rest = '';
-    const feed = (buf) => {
-      const lines = (rest + buf.toString()).split(/\r?\n/);
-      rest = lines.pop();
-      for (const line of lines) if (line.trim()) onLine(line);
-    };
-    p.stdout.on('data', feed);
-    p.stderr.on('data', feed);
+    // Keep stdout and stderr separate: chunks can arrive interleaved.
+    const remainders = ['', ''];
+    for (const [i, stream] of [p.stdout, p.stderr].entries()) {
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk) => {
+        const lines = (remainders[i] + chunk).split(/\r?\n/);
+        remainders[i] = lines.pop();
+        for (const line of lines) if (line.trim()) onLine(line);
+      });
+    }
     p.on('error', reject);
-    p.on('close', (code) => { if (rest.trim()) onLine(rest); resolve(code); });
+    p.on('close', (code) => {
+      for (const rest of remainders) if (rest.trim()) onLine(rest);
+      resolve(code);
+    });
   });
 }
 
-// build_linux.sh's install command for this system ("  sudo apt install …"),
-// made to run without questions: [program, args] or null.
-function installCommand(lines) {
-  const i = lines.findIndex((l) => /^Install them with:$/.test(l.trim()));
-  const cmd = i >= 0 && lines[i + 1] && lines[i + 1].trim();
-  if (!cmd || !cmd.startsWith('sudo ')) return null;
-  const words = cmd.slice(5).split(/\s+/);
-  if (words[0] === 'apt') words.splice(2, 0, '-y');
-  else if (words[0] === 'dnf') words.splice(2, 0, '-y');
-  else if (words[0] === 'pacman') words.splice(1, 0, '--noconfirm');
-  else return null;
-  return words;
+// Keep the privileged command independent of build output and the user's PATH.
+// The package lists mirror build_linux.sh's client dependency lists.
+const kPackages = {
+  apt: ["clang","cmake","ninja-build","python3","python3-venv","pkg-config","build-essential","glslang-tools","spirv-tools","libvulkan-dev","libx11-dev","libx11-xcb-dev","libxcb1-dev","libxext-dev","libxrandr-dev","libxcursor-dev","libxi-dev","libxss-dev","libxfixes-dev","libxkbcommon-dev","libwayland-dev","wayland-protocols","libdecor-0-dev","libasound2-dev","libpulse-dev","libpipewire-0.3-dev","libudev-dev","libdbus-1-dev"],
+  dnf: ["clang","cmake","ninja-build","python3","pkgconf-pkg-config","gcc-c++","glslang","spirv-tools","vulkan-headers","vulkan-loader-devel","libX11-devel","libxcb-devel","libXext-devel","libXrandr-devel","libXcursor-devel","libXi-devel","libXScrnSaver-devel","libXfixes-devel","libxkbcommon-devel","wayland-devel","wayland-protocols-devel","libdecor-devel","alsa-lib-devel","pulseaudio-libs-devel","pipewire-devel","systemd-devel","dbus-devel"],
+  pacman: ["clang","cmake","ninja","python","pkgconf","base-devel","glslang","spirv-tools","vulkan-headers","vulkan-icd-loader","libx11","libxcb","libxext","libxrandr","libxcursor","libxi","libxss","libxfixes","libxkbcommon","wayland","wayland-protocols","libdecor","alsa-lib","libpulse","pipewire","systemd-libs","dbus"],
+};
+const kManagers = {
+  apt: ['/usr/bin/apt-get', 'install', '-y'],
+  dnf: ['/usr/bin/dnf', 'install', '-y'],
+  pacman: ['/usr/bin/pacman', '-S', '--needed', '--noconfirm'],
+};
+
+function distroManager(osRelease) {
+  const values = {};
+  for (const line of osRelease.split(/\r?\n/)) {
+    const m = /^(ID|ID_LIKE)=(.*)$/.exec(line);
+    if (m) values[m[1]] = m[2].trim().replace(/^["']|["']$/g, '').toLowerCase().split(/\s+/);
+  }
+  const family = (ids) => {
+    if (ids.some((v) => ['debian', 'ubuntu'].includes(v))) return 'apt';
+    if (ids.some((v) => ['fedora', 'rhel', 'centos'].includes(v))) return 'dnf';
+    if (ids.includes('arch')) return 'pacman';
+    return null;
+  };
+  return family(values.ID || []) || family(values.ID_LIKE || []);
+}
+
+function dependencyCommand(osRelease, bootstrap = false) {
+  const manager = distroManager(osRelease);
+  if (!manager) return null;
+  const packages = bootstrap ? ['bash', manager === 'pacman' ? 'python' : 'python3'] : kPackages[manager];
+  return [...kManagers[manager], ...packages];
+}
+
+function systemDependencyCommand(bootstrap) {
+  if (process.platform !== 'linux') return null;
+  let osRelease = '';
+  try { osRelease = fs.readFileSync('/etc/os-release', 'utf8'); }
+  catch { try { osRelease = fs.readFileSync('/usr/lib/os-release', 'utf8'); } catch { /* unknown distro */ } }
+  return dependencyCommand(osRelease, bootstrap);
+}
+
+async function installDependencies(bootstrap, log) {
+  const install = systemDependencyCommand(bootstrap);
+  if (!install) throw new Error('Automatic package installation is not supported on this system. Install the missing tools using your system package manager, then press INSTALL again.');
+  const manual = 'Run this in a terminal, then press INSTALL again:\n  sudo ' + install.join(' ');
+  for (const executable of ['/usr/bin/pkexec', install[0]]) {
+    try { fs.accessSync(executable, fs.constants.X_OK); }
+    catch { throw new Error(executable + ' is unavailable. ' + manual); }
+  }
+  log('Installing required packages: ' + install.join(' '));
+  log('Approve the system administrator authentication prompt to continue.');
+  // No shell, no arbitrary arguments taken from logs. Only the package manager
+  // is elevated; recompilation and all other launcher steps stay unprivileged.
+  const rc = await run('/usr/bin/pkexec', install, { cwd: '/' }, log)
+    .catch((e) => { throw new Error(e.message + '\n' + manual); });
+  if (rc !== 0) throw new Error('Package installation failed or was cancelled (exit ' + rc + ').\n' + manual);
 }
 
 // build_linux.sh's steps on the window's four (its own check of the game files
@@ -89,8 +140,18 @@ async function setup(launcherDir, game, gamePath, send) {
   const p = paths(launcherDir, game);
   if (!p) throw new Error('The build files (src folder) are missing next to the launcher.');
   const log = (line) => send({ log: line });
-  const tools = findTools();
-  if (!tools.bash || !tools.python) throw new Error('bash and python3 are needed: install them with your package manager.');
+  let tools = findTools();
+  if (!tools.bash || !tools.python) {
+    send({ step: 'tools', state: 'run', text: 'Installing Python and bash…' });
+    try {
+      await installDependencies(true, log);
+      tools = findTools();
+      if (!tools.bash || !tools.python) throw new Error('Python 3 or bash is still not available on PATH. Restart the launcher and try again.');
+    } catch (e) {
+      send({ step: 'tools', state: 'fail', text: e.message });
+      throw e;
+    }
+  }
 
   // 1. Game files (as setup.js): a folder with default.xex copied, a package unpacked.
   send({ step: 'game', state: 'run', text: 'Copying your game files…' });
@@ -125,7 +186,6 @@ async function setup(launcherDir, game, gamePath, send) {
   const blog = openBuildLog(p.root, game);
   log(`Build log: ${blog.path}`);
   for (let attempt = 0; ; ++attempt) {
-    const lines = [];
     let current = null, lastError = '';
     const enter = (step) => {
       if (step === current || kOrder.indexOf(step) < kOrder.indexOf(current)) return;  // (forward only)
@@ -139,8 +199,6 @@ async function setup(launcherDir, game, gamePath, send) {
       ...p.linux.args, ...(game === 'bfbc1' ? ['--bc-tree', p.tree] : [])], { cwd: p.src },
       (line) => {
         blog.write(line);
-        lines.push(line);
-        if (lines.length > 200) lines.shift();
         const m = /^progress (\w+) (\d+) (\d+)$/.exec(line);
         if (m) {
           if (kStepOf[m[1]]) enter(kStepOf[m[1]]);
@@ -155,16 +213,17 @@ async function setup(launcherDir, game, gamePath, send) {
       blog.close();
       break;
     }
-    const install = attempt === 0 && current === 'tools' && installCommand(lines);
-    if (install) {
-      log(`Installing the missing packages: ${install.join(' ')}`);
-      log('(your system asks for your password)');
-      const rc = await run('pkexec', install, {}, log).catch((e) => { throw new Error(`pkexec: ${e.message}`); });
-      if (rc === 0) continue;
-      const why = rc === 126 || rc === 127 ? 'not allowed (the password was not given)' : `exit ${rc}`;
-      const e = new Error(`Installing the packages failed (${why}). Run this, then INSTALL again:\n  sudo ${install.join(' ')}`);
-      send({ step: 'tools', state: 'fail', text: e.message });
-      throw e;
+    if (attempt === 0 && current === 'tools' && process.platform === 'linux'
+        && lastError === 'missing build tools or libraries (see above)') {
+      try {
+        await installDependencies(false, (line) => { blog.write(line); log(line); });
+        continue;
+      } catch (e) {
+        blog.write(e.message);
+        blog.close();
+        send({ step: 'tools', state: 'fail', text: e.message });
+        throw e;
+      }
     }
     // The compiler's own log (<out>/logs/build.log) is added to ours: the first FAILED: line
     // and the first errors from it, not ninja's last line.
@@ -195,4 +254,4 @@ function patchMenu(launcherDir, gameData, userDir) {
 }
 
 module.exports = { status, setup, patchMenu, findTools, kToolNames: { python: 'Python 3', bash: 'bash' },
-  kGames: base.kGames };
+  kGames: base.kGames, dependencyCommand };
