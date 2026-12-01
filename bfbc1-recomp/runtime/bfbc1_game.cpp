@@ -1171,11 +1171,42 @@ void rt::ApplyShadowSettings() {
           if (g_shadow_size) St32(o + 0xA8, g_shadow_size), St32(o + 0x78, g_shadow_size);
           if (g_shadow_distance > 0) {
             // Bad Company's shadow budgets overflow past 200 m (its own map is
-            // about 100 m): further than that and the shadows drop out.
-            float distance = std::min(g_shadow_distance, 200.0f);
+            // about 100 m): further than that and the shadows drop out. ULTRA
+            // (the 450 m / 1600 launcher setting) tries 300 m instead;
+            // BF_SHADOW_CLAMP=<metres> overrides the clamp for any level (test).
+            float clamp = 200.0f;
+            if (g_shadow_distance >= 400.0f) clamp = 300.0f;
+            if (const char* e = getenv("BF_SHADOW_CLAMP")) {
+              float v = float(atof(e));
+              if (v > 0) clamp = v;
+            }
+            float distance = std::min(g_shadow_distance, clamp);
             uint32_t d;
             memcpy(&d, &distance, 4);
             St32(o + 0xAC, d);
+            // Test overrides (default: the game's own values): slice count,
+            // split weight (0 uniform .. 1 logarithmic), extrusion length.
+            if (const char* e = getenv("BF_SHADOW_SLICES")) {
+              int n = atoi(e);
+              if (n >= 1 && n <= 4) St32(o + 0x84, uint32_t(n));
+            }
+            if (const char* e = getenv("BF_SHADOW_WEIGHT")) {
+              float v = float(atof(e));
+              uint32_t u;
+              memcpy(&u, &v, 4);
+              St32(o + 0x80, u);
+            }
+            if (const char* e = getenv("BF_SHADOW_EXTRUSION")) {
+              float v = float(atof(e));
+              uint32_t u;
+              memcpy(&u, &v, 4);
+              St32(o + 0xA0, u);
+            }
+            if (pass == 0 || pass == 29) {
+              std::string all;
+              for (const auto& f : kWorldRenderFields) all += std::string(" ") + f.name + "=" + WorldRenderValue(o, f);
+              RT_INFO("worldrender %08X after (clamp %g m, requested %g): %s", o, clamp, g_shadow_distance, all.c_str());
+            }
           }
         }
       }
