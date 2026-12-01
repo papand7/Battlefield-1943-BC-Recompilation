@@ -19,10 +19,27 @@
 #include "xenia/ui/vulkan/vulkan_util.h"
 
 #define _WINDOWS
+#ifdef _WIN32
 #include "ffx_api.h"
 #include "ffx_api_loader.h"
 #include "ffx_upscale.h"
 #include "vk/ffx_api_vk.h"
+#else
+// Linux: AMD's headers are Windows-only (__declspec, windows.h); their types
+// are what this file needs, the functions are never loaded (Available()).
+#define __declspec(x)
+#include "ffx_api.h"
+#include "ffx_upscale.h"
+#include "vk/ffx_api_vk.h"
+#undef __declspec
+typedef struct ffxFunctions {
+  PfnFfxCreateContext CreateContext;
+  PfnFfxDestroyContext DestroyContext;
+  PfnFfxConfigure Configure;
+  PfnFfxQuery Query;
+  PfnFfxDispatch Dispatch;
+} ffxFunctions;
+#endif
 
 namespace xe {
 namespace gpu {
@@ -33,7 +50,9 @@ namespace bffsr {
 namespace {
 
 bool tried = false;
-HMODULE module = nullptr;
+// AMD's loader (amd_fidelityfx_loader_vk.dll) is Windows-only: on Linux FSR 3
+// stays off and this file is the upscalers' frame capture for DLSS (bf_dlss.cc).
+void* module = nullptr;
 ffxFunctions ffx = {};
 ffxContext context = nullptr;
 uint32_t context_render_w = 0, context_render_h = 0, context_display_w = 0, context_display_h = 0;
@@ -100,15 +119,19 @@ bool EnsureContext(const ui::vulkan::VulkanDevice* device, const Frame& f) {
 bool Available() {
   if (!tried) {
     tried = true;
+#ifdef _WIN32
     module = LoadLibraryW(L"amd_fidelityfx_loader_vk.dll");
     if (module) {
       ffxLoadFunctions(&ffx, module);
       if (!ffx.CreateContext || !ffx.Dispatch || !ffx.Query || !ffx.DestroyContext) {
-        FreeLibrary(module);
+        FreeLibrary(HMODULE(module));
         module = nullptr;
       }
     }
     XELOGI("fsr3: {}", module ? "loaded" : "amd_fidelityfx_loader_vk.dll not found or incomplete");
+#else
+    XELOGI("fsr3: not on this system (AMD's library is Windows-only)");
+#endif
   }
   return module != nullptr;
 }

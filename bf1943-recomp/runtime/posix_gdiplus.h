@@ -35,7 +35,8 @@ using ULONG_PTR = uintptr_t;
 using COLORREF = uint32_t;
 constexpr int LF_FACESIZE = 32;
 enum : int {
-  VK_F2 = 0x71, VK_F3 = 0x72, VK_F4 = 0x73, VK_F5 = 0x74, VK_F6 = 0x75, VK_F7 = 0x76, VK_F8 = 0x77,
+  // (VK_F1-F3 and F12: posix_input.h)
+  VK_F4 = 0x73, VK_F5 = 0x74, VK_F6 = 0x75, VK_F7 = 0x76, VK_F8 = 0x77,
   VK_F9 = 0x78, VK_F10 = 0x79, VK_F11 = 0x7A,
 };
 
@@ -73,11 +74,15 @@ struct GdiBitmap : GdiObject {
   int w = 1, h = 1;
   std::vector<uint32_t> px = std::vector<uint32_t>(1, 0);
 };
+struct GdiBrush : GdiObject {
+  uint32_t color = 0;  // COLORREF
+};
 struct GdiDc;
 using HGDIOBJ = GdiObject*;
 using HDC = GdiDc*;
 using HFONT = GdiFont*;
 using HBITMAP = GdiBitmap*;
+using HBRUSH = GdiBrush*;
 
 struct SIZE {
   LONG cx, cy;
@@ -116,6 +121,9 @@ HFONT CreateFontW(int height, int width, int escapement, int orientation, int we
 HBITMAP CreateDIBSection(HDC dc, const BITMAPINFO* info, UINT usage, void** bits, HANDLE section, DWORD offset);
 HGDIOBJ SelectObject(HDC dc, HGDIOBJ object);
 BOOL DeleteObject(HGDIOBJ object);
+HBRUSH CreateSolidBrush(COLORREF color);
+// Fills the rectangle (right and bottom excluded) in the DC's bitmap.
+int FillRect(HDC dc, const RECT* rect, HBRUSH brush);
 int SetBkMode(HDC dc, int mode);
 COLORREF SetTextColor(HDC dc, COLORREF color);
 BOOL GetTextExtentPoint32W(HDC dc, const wchar_t* text, int length, SIZE* size);

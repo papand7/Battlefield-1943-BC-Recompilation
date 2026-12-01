@@ -415,6 +415,10 @@ fi
 if [ $SERVER = 0 ]; then
   rm -rf "$DEST/fonts" && cp -R "$TREE/data/fonts" "$DEST/" || die "cannot copy data/fonts"
   cp -f "$GTREE/data/pbr_shaders.txt" "$DEST/" || die "cannot copy data/pbr_shaders.txt"
+  # DLSS (Linux: NVIDIA's library, which the driver's NGX loads from next to the exe).
+  for f in "$BUILD"/libnvidia-ngx-dlss.so.*; do
+    [ -f "$f" ] && { cp -f "$f" "$DEST/" || die "cannot copy $(basename "$f")"; }
+  done
 fi
 # macOS: MoltenVK beside the exe (the game loads it when no Vulkan loader is
 # installed), so the folder runs on a Mac without the SDK.

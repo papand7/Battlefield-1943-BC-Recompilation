@@ -26,6 +26,10 @@ namespace xe::gpu::scenefx { void Configure(const char* settings); bool Enabled(
 #include <timeapi.h>
 #else
 #include <arpa/inet.h>
+#include <cerrno>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <csignal>
 #include <fcntl.h>
 #ifdef __linux__
@@ -473,6 +477,29 @@ int main(int argc, char** argv) {
   xgpu::SetDisplayOptions(res_scale, present_effect, window_w, window_h, shadowmap ? shadowmap : 1024);
   g_shadow_size = uint32_t(shadowmap);
   g_auto_start = g_dedicated;
+#ifndef _WIN32
+  // Linux / macOS: ports under 1024 (the game's server on UDP 1003, the
+  // guest's 1000-1018) need root or CAP_NET_BIND_SERVICE, and the game crashes
+  // when every bind fails. Without them (and no --port-offset given), move all
+  // the ports up by 2000 as --port-offset does: hosting is on UDP 3003
+  // (Bad Company 3503), which the server browsers and the master server show.
+  if (g_port_offset == g_base_port_offset) {
+    const uint16_t want = uint16_t(1003 + g_port_offset);
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s >= 0) {
+      sockaddr_in a{};
+      a.sin_family = AF_INET, a.sin_port = htons(want), a.sin_addr.s_addr = htonl(INADDR_ANY);
+      if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 && errno == EACCES) {
+        g_port_offset = uint16_t(g_port_offset + 2000);
+        RT_WARN("net: UDP %u needs root here (ports under 1024 are privileged); using port offset %u, so the "
+                "game's server is on UDP %u. To keep the usual ports: sudo setcap cap_net_bind_service=+ep <exe>, "
+                "or sysctl net.ipv4.ip_unprivileged_port_start=1000",
+                want, g_port_offset, 1003 + g_port_offset);
+      }
+      close(s);
+    }
+  }
+#endif
   if (!join_address.empty() &&
       !rt::lan::PrepareJoin(join_address, g_host_map.empty() ? "Wake_island_s" : g_host_map, rt::g_join_password))
     RT_WARN("--join: %s", join_address.c_str());

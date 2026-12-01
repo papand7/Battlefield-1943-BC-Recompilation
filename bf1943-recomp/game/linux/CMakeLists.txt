@@ -108,9 +108,27 @@ if(BF1943_CLIENT)
     ${XE}/src/xenia/base/*.cc ${XE}/src/xenia/gpu/*.cc ${XE}/src/xenia/gpu/vulkan/*.cc
     ${XE}/src/xenia/ui/*.cc ${XE}/src/xenia/ui/vulkan/*.cc ${XE}/src/xenia/apu/*.cc
     ${XE}/third_party/glslang/SPIRV/*.cpp ${ROOT}/runtime/xenia_shims/*.cc)
-  # Windows' halves, and FSR 3 / DLSS (Windows libraries: linux_upscalers.cc).
+  # Windows' halves.
   list(FILTER XENIA_GPU_SOURCES EXCLUDE REGEX
-       "_win\.cc$|system_gnulinux\.cc$|png_utils\.cc$|base/assert\.cc$|bf_fsr3\.cc$|bf_dlss\.cc$")
+       "_win\.cc$|system_gnulinux\.cc$|png_utils\.cc$|base/assert\.cc$")
+  # DLSS: NVIDIA's SDK, fetched from NVIDIA's GitHub (tools/fetch_dlss.py, a
+  # pinned release, checked) as the Windows build does. Without it (offline),
+  # no DLSS: bf_fsr3.cc / bf_dlss.cc are left out (linux_upscalers.cc).
+  # FSR 3 is Windows-only either way (AMD's library is a DLL).
+  if(NOT APPLE AND NOT EXISTS ${ROOT}/thirdparty/dlss/lib/libnvsdk_ngx.a)
+    find_package(Python3 COMPONENTS Interpreter)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -I ${ROOT}/tools/fetch_dlss.py --linux RESULT_VARIABLE DLSS_FETCH)
+    if(NOT DLSS_FETCH EQUAL 0)
+      message(WARNING "NVIDIA's DLSS SDK not fetched: no DLSS in this build")
+    endif()
+  endif()
+  set(DLSS_SO ${ROOT}/thirdparty/dlss/bin/libnvidia-ngx-dlss.so.310.9.16)
+  if(NOT APPLE AND EXISTS ${ROOT}/thirdparty/dlss/lib/libnvsdk_ngx.a AND EXISTS ${DLSS_SO})
+    set(LINUX_DLSS ON)
+  else()
+    set(LINUX_DLSS OFF)
+    list(FILTER XENIA_GPU_SOURCES EXCLUDE REGEX "bf_fsr3\.cc$|bf_dlss\.cc$")
+  endif()
   add_library(xenia_gpu STATIC ${XENIA_GPU_SOURCES})
   target_include_directories(xenia_gpu PUBLIC ${ROOT}/runtime/xenia_shims ${XE}/src ${XE}
     ${XE}/third_party/fmt/include ${ROOT}/build/xenia_shaders
@@ -119,6 +137,10 @@ if(BF1943_CLIENT)
   target_compile_definitions(xenia_gpu PUBLIC FMT_HEADER_ONLY XXH_INLINE_ALL VK_NO_PROTOTYPES BF1943_CLIENT)
   target_compile_options(xenia_gpu PRIVATE -march=x86-64-v3 -w)
   target_link_libraries(xenia_gpu PUBLIC bf1943_ffmpeg SDL3::SDL3-static)
+  if(LINUX_DLSS)
+    target_compile_definitions(xenia_gpu PUBLIC BF_LINUX_DLSS)
+    target_link_libraries(xenia_gpu PUBLIC ${ROOT}/thirdparty/dlss/lib/libnvsdk_ngx.a ${CMAKE_DL_LIBS})
+  endif()
   if(NOT APPLE)
     target_link_libraries(xenia_gpu PUBLIC X11::X11 X11::X11_xcb X11::xcb)
   endif()
@@ -136,4 +158,8 @@ if(BF1943_CLIENT)
   target_compile_options(bf1943 PRIVATE -march=x86-64-v3 -fno-strict-aliasing)
   target_link_libraries(bf1943 PRIVATE bf1943_ppc bf1943_xexload xenia_gpu Threads::Threads ${CMAKE_DL_LIBS})
   target_link_options(bf1943 PRIVATE -rdynamic)
+  if(LINUX_DLSS)  # (NGX loads it from next to the exe)
+    add_custom_command(TARGET bf1943 POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DLSS_SO} $<TARGET_FILE_DIR:bf1943>/)
+  endif()
 endif()

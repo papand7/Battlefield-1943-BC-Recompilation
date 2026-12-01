@@ -780,6 +780,22 @@ BOOL DeleteObject(HGDIOBJ object) {
   delete object;
   return TRUE;
 }
+HBRUSH CreateSolidBrush(COLORREF color) {
+  auto* b = new GdiBrush;
+  b->color = color;
+  return b;
+}
+int FillRect(HDC dc, const RECT* rect, HBRUSH brush) {
+  if (!dc || !rect || !brush || !dc->bitmap) return 0;
+  GdiBitmap* b = dc->bitmap;
+  const int x0 = std::max(0, int(rect->left)), x1 = std::min(b->w, int(rect->right));
+  const int y0 = std::max(0, int(rect->top)), y1 = std::min(b->h, int(rect->bottom));
+  const COLORREF c = brush->color;  // DIB pixels are 0x00RRGGBB
+  const uint32_t v = (c & 255) << 16 | (c & 0xFF00) | ((c >> 16) & 255);
+  for (int y = y0; y < y1; ++y)
+    for (int x = x0; x < x1; ++x) b->px[size_t(y) * b->w + x] = v;
+  return 1;
+}
 int SetBkMode(HDC dc, int mode) {
   int old = dc->bk_mode;
   dc->bk_mode = mode;

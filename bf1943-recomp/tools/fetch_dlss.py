@@ -1,10 +1,11 @@
 """Fetches NVIDIA's DLSS SDK (v310.9.16, from github.com/NVIDIA/DLSS) into
-thirdparty/dlss: the NGX headers, the import library and nvngx_dlss.dll, each
+thirdparty/dlss: the NGX headers and the libraries (Windows: the import library
+and nvngx_dlss.dll; Linux: libnvsdk_ngx.a and libnvidia-ngx-dlss.so), each
 checked against its SHA-256. Not kept in this repo: NVIDIA's licence
 (thirdparty/dlss/LICENSE.txt once fetched) doesn't allow it in an open one.
 The Windows build runs this by itself when the SDK is missing.
 
-  python tools/fetch_dlss.py [--to <dir>]
+  python tools/fetch_dlss.py [--to <dir>] [--linux | --windows]
 """
 import hashlib
 import os
@@ -61,14 +62,25 @@ FILES = [
      'b23436ed5040051ac8e81554c9af080f2463c941435bbc3b82222e5431a09499'),
     ('include/nvsdk_ngx_vk.h', 'include/nvsdk_ngx_vk.h',
      '2d364ce7132881eb669e9498fd570d74cba563b1fbebc82c235f8e1ad2dd8b6d'),
-    ('lib/Windows_x86_64/x64/nvsdk_ngx_d.lib', 'lib/nvsdk_ngx_d.lib',
-     'bc43df9ec032004fde681d3e3afd01cde239e03a0125b822e88674c84287f99c'),
-    ('lib/Windows_x86_64/rel/nvngx_dlss.dll', 'bin/nvngx_dlss.dll',
-     'd00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e'),
     ('LICENSE.txt', 'LICENSE.txt',
      'd4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0'),
     ('README.md', 'README.md',
      '323a99117be4a1b6595ab0d721e9c613750c278366615b57168b3ea9967afac5'),
+]
+# The libraries: Windows' (the import library, nvngx_dlss.dll) or Linux's (the
+# NGX static library, and the DLSS library the driver's libnvidia-ngx.so loads
+# from next to the exe). --linux / --windows pick them; by default this system's.
+WINDOWS_FILES = [
+    ('lib/Windows_x86_64/x64/nvsdk_ngx_d.lib', 'lib/nvsdk_ngx_d.lib',
+     'bc43df9ec032004fde681d3e3afd01cde239e03a0125b822e88674c84287f99c'),
+    ('lib/Windows_x86_64/rel/nvngx_dlss.dll', 'bin/nvngx_dlss.dll',
+     'd00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e'),
+]
+LINUX_FILES = [
+    ('lib/Linux_x86_64/libnvsdk_ngx.a', 'lib/libnvsdk_ngx.a',
+     'd3c50bb0d9624fc35e502a8e929b8fc1e2b505017ebdb84c0d5b627e11a235df'),
+    ('lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.310.9.16', 'bin/libnvidia-ngx-dlss.so.310.9.16',
+     '30982c937afed85c96b8d313323de9a650a2eec6de1bb0f714b21750f4ce98f6'),
 ]
 
 
@@ -76,7 +88,8 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     to = os.path.abspath(sys.argv[sys.argv.index('--to') + 1] if '--to' in sys.argv else
                          os.path.join(here, '..', 'thirdparty', 'dlss'))
-    for remote, local, sha in FILES:
+    linux = '--linux' in sys.argv or ('--windows' not in sys.argv and sys.platform.startswith('linux'))
+    for remote, local, sha in FILES + (LINUX_FILES if linux else WINDOWS_FILES):
         dest = os.path.join(to, local)
         if os.path.isfile(dest) and hashlib.sha256(open(dest, 'rb').read()).hexdigest() == sha:
             continue

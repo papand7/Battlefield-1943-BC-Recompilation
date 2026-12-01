@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <map>
 #include <set>
 #include <string>
@@ -197,6 +198,59 @@ std::vector<uint32_t> Scan(uint32_t vtable) {
   }
   return out;
 }
+
+// The server update's once-a-second lookups (spawn objects: a real player's
+// kit; network objects: the bots' move receivers) come from a background pass
+// over the heaps. Done on the server's thread, its two full scans held each
+// update for about 240 ms once a second, a hitch every second for whoever
+// plays on a host with bots. One pass finds both; the update uses the newest
+// results, at most about a second old, and checks each object's vtable again
+// before reading it.
+struct ObjectSnapshot {
+  std::vector<uint32_t> spawners, net_players;
+};
+std::mutex g_snapshot_mutex;
+std::shared_ptr<const ObjectSnapshot> g_snapshot;
+std::atomic<uint64_t> g_snapshot_wanted{0};  // when an update last asked (ms)
+
+void SnapshotThread() {
+  const uint32_t want_spawner = __builtin_bswap32(kSpawnObject), want_np = __builtin_bswap32(kNetPlayer);
+  for (;;) {
+    if (GetTickCount64() - g_snapshot_wanted.load() > 5000) {  // (no bots' server updating: idle)
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      continue;
+    }
+    auto snap = std::make_shared<ObjectSnapshot>();
+    for (uint64_t page = 0x40000000; page < 0xC0000000; page += 0x1000) {
+      if (page >= 0x80000000 && page < 0xA0000000) continue;
+      if (!IsCommitted(uint32_t(page))) continue;
+      const uint32_t* p = reinterpret_cast<const uint32_t*>(g_base + page);
+      for (uint32_t i = 0; i < 1024; ++i) {
+        const uint32_t v = p[i];
+        if (v == want_spawner) snap->spawners.push_back(uint32_t(page) + i * 4);
+        else if (v == want_np) snap->net_players.push_back(uint32_t(page) + i * 4);
+      }
+    }
+    {
+      std::lock_guard lock(g_snapshot_mutex);
+      g_snapshot = std::move(snap);
+    }
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+  }
+}
+
+// The newest pass (null until the first is done); starts the scanner.
+std::shared_ptr<const ObjectSnapshot> Snapshot() {
+  g_snapshot_wanted = GetTickCount64();
+  static std::once_flag started;
+  std::call_once(started, [] { std::thread(SnapshotThread).detach(); });
+  std::lock_guard lock(g_snapshot_mutex);
+  return g_snapshot;
+}
+
+// Still an object of this kind (a snapshot's may have gone since).
+bool StillLive(uint32_t o, uint32_t vtable) { return IsCommitted(o) && Ld32(o) == vtable; }
+
 float LdF(uint32_t a) {
   uint32_t u = Ld32(a);
   float f;
@@ -204,6 +258,10 @@ float LdF(uint32_t a) {
   return f;
 }
 uint32_t FindNetPlayer(uint32_t conn) {
+  // The background pass first; one made since (a join) needs a scan here.
+  if (auto snap = Snapshot())
+    for (uint32_t o : snap->net_players)
+      if (StillLive(o, kNetPlayer) && Ld32(o + 0x28) == conn) return o;
   for (uint32_t o : Scan(kNetPlayer))
     if (Ld32(o + 0x28) == conn) return o;
   return 0;
@@ -799,8 +857,11 @@ GAME_PATCH(82414430) {
   bool second = now - last >= 1000;
   if (second) last = now;
   uint32_t kit = 0, kit2 = 0;
-  if (second)
-    for (uint32_t o : Scan(kSpawnObject)) {
+  // (The newest background pass; none yet: the lookups wait for it.)
+  const std::shared_ptr<const ObjectSnapshot> snap = second ? Snapshot() : nullptr;
+  if (snap)
+    for (uint32_t o : snap->spawners) {
+      if (!StillLive(o, kSpawnObject)) continue;
       bool bots = false;
       for (BotPlayer& b : g_players) bots |= b.spawner == o;
       if (!bots && Ld32(o + 0x1F4)) kit = Ld32(o + 0x1F4), kit2 = Ld32(o + 0x1F8);
@@ -831,13 +892,12 @@ GAME_PATCH(82414430) {
   // Its move receiver now (once a second: its network object's +2FC; one scan
   // for all): the game can make a player new ones (as its spawn object after
   // a death in a vehicle), and a move handed to one gone crashed the server.
-  if (second && drive) {
-    std::vector<uint32_t> nps = Scan(kNetPlayer);
+  if (snap && drive) {
     for (BotPlayer& b : g_players) {
       if (!b.mover) continue;
       uint32_t now_np = 0;
-      for (uint32_t o : nps)
-        if (Ld32(o + 0x28) == b.conn) now_np = o;
+      for (uint32_t o : snap->net_players)
+        if (StillLive(o, kNetPlayer) && Ld32(o + 0x28) == b.conn) now_np = o;
       uint32_t rcv = now_np ? Ld32(now_np + 0x2FC) : 0;
       // (None there: a mover found another way stays.)
       if (rcv != b.mover && (rcv || b.mover_from_np)) {
