@@ -35,7 +35,8 @@ using ULONG_PTR = uintptr_t;
 using COLORREF = uint32_t;
 constexpr int LF_FACESIZE = 32;
 enum : int {
-  VK_F2 = 0x71, VK_F3 = 0x72, VK_F4 = 0x73, VK_F5 = 0x74, VK_F6 = 0x75, VK_F7 = 0x76, VK_F8 = 0x77,
+  // (VK_F2, VK_F3 and VK_F12 come from posix_input.h; the rest are not defined there.)
+  VK_F4 = 0x73, VK_F5 = 0x74, VK_F6 = 0x75, VK_F7 = 0x76, VK_F8 = 0x77,
   VK_F9 = 0x78, VK_F10 = 0x79, VK_F11 = 0x7A,
 };
 

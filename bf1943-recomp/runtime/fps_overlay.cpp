@@ -65,10 +65,12 @@ std::vector<uint8_t> Render(const std::vector<std::wstring>& lines, int& w, int&
   SelectObject(dc, header_font);
   SetTextColor(dc, RGB(150, 150, 150));
   TextOutW(dc, pad, 8, L"CHAT", 4);
+#ifdef _WIN32  // (Linux: the header's thin rule is left out; no brush fill there)
   HBRUSH rule = CreateSolidBrush(RGB(230, 230, 230));
   RECT rr{pad, header_h - 10, w - pad, header_h - 9};
   FillRect(dc, &rr, rule);
   DeleteObject(rule);
+#endif
   SelectObject(dc, body_font);
   SetTextColor(dc, RGB(245, 245, 245));
   for (size_t i = 0; i < lines.size(); ++i)
