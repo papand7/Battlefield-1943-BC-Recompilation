@@ -102,10 +102,15 @@ if(BFBC1_CLIENT)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(sdl3 URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.20/SDL3-3.2.20.tar.gz
-                       URL_HASH SHA256=467600ae090dd28616fa37369faf4e3143198ff1da37729b552137e47f751a67)
+                       URL_HASH SHA256=467600ae090dd28616fa37369faf4e3143198ff1da37729b552137e47f751a67
+                       DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(sdl3)
   if(NOT APPLE)  # (macOS: SDL's Cocoa window with a Metal layer, window_sdl.cc)
     find_package(X11 REQUIRED)
+    find_package(Vulkan REQUIRED)
+    if(NOT TARGET X11::X11_xcb OR NOT TARGET X11::xcb)
+      message(FATAL_ERROR "X11/XCB development libraries are missing (install libx11-xcb-dev and libxcb1-dev or distribution equivalents)")
+    endif()
   endif()
   file(GLOB XENIA_GPU_SOURCES CONFIGURE_DEPENDS
     ${XE}/src/xenia/base/*.cc ${XE}/src/xenia/gpu/*.cc ${XE}/src/xenia/gpu/vulkan/*.cc
@@ -122,7 +127,7 @@ if(BFBC1_CLIENT)
   target_compile_options(bfbc1_xenia_gpu PRIVATE -march=x86-64-v3 -w)
   target_link_libraries(bfbc1_xenia_gpu PUBLIC bfbc1_ffmpeg SDL3::SDL3-static)
   if(NOT APPLE)
-    target_link_libraries(bfbc1_xenia_gpu PUBLIC X11::X11 X11::X11_xcb X11::xcb)
+    target_link_libraries(bfbc1_xenia_gpu PUBLIC X11::X11 X11::X11_xcb X11::xcb Vulkan::Headers)
   endif()
 
   # The PC menus, key icons and FPS counter too (posix_gdiplus.cpp draws their
