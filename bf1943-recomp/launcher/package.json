@@ -1,7 +1,7 @@
 {
   "name": "bf1943-launcher",
   "productName": "BF1943 Launcher",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Launcher for the Battlefield 1943 PC recompilation",
   "main": "main.js",
   "private": true,
@@ -22,7 +22,13 @@
   },
   "build": {
     "appId": "io.github.papand7.battlefield.launcher",
-    "publish": [{ "provider": "github", "owner": "papand7", "repo": "Battlefield-Recompilation-Project" }],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "papand7",
+        "repo": "Battlefield-Recompilation-Project"
+      }
+    ],
     "productName": "BF1943 Launcher",
     "directories": {
       "output": "dist"
