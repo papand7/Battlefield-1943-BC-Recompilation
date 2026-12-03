@@ -1784,6 +1784,8 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
 
   ui::Presenter* presenter = graphics_system_->presenter();
   if (!presenter) {
+    // Headless rendering still needs to submit the frame and retire its resources.
+    EndSubmission(true);
     return;
   }
 
