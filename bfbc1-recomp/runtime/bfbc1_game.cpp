@@ -121,7 +121,12 @@ bool CustomMenus() { return false; }
 // controller's does (xam.cpp MouseLookAxis): the aim setter hook (bc_bots.cpp)
 // then turns by the mouse only. Looking up and down did not move with the
 // setter's pitch in gameplay (it works in the cutscenes, where this path is used).
-static const bool g_bc_mouse_pitch = (g_mouse_pitch_by_stick = true, true);
+// In campaign, the direct aim setter can be active without turning the camera.
+// Route both mouse axes through the same path as a controller by default.
+// Keep the previous direct-yaw path opt-in for comparison and diagnosis.
+static const bool g_bc_mouse_pitch = (
+    g_mouse_pitch_by_stick = true,
+    g_mouse_direct_aim = std::getenv("BF_BC_DIRECT_MOUSE_AIM") != nullptr, true);
 // The scene effects cannot draw Bad Company's world sun shadows (the ray
 // tracer's mesh capture uses BF1943's shader patterns): the game's own shadow
 // map draws them, so the effects keep it (pc_settings.cpp: own_shadows=0).

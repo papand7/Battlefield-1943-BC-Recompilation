@@ -10,7 +10,7 @@ for (const [distro, kind, cmd, bootstrap] of [
   ['ID=linuxmint\nID_LIKE="ubuntu debian"', 'APT', ['/usr/bin/apt-get', 'install', '-y'], 'python3'],
   ['ID=fedora', 'DNF', ['/usr/bin/dnf', 'install', '-y'], 'python3'],
   ['ID=rocky\nID_LIKE="rhel centos fedora"', 'DNF', ['/usr/bin/dnf', 'install', '-y'], 'python3'],
-  ['ID=steamos\nID_LIKE=arch', 'PAC', ['/usr/bin/pacman', '-S', '--needed', '--noconfirm'], 'python'],
+  ['ID=arch', 'PAC', ['/usr/bin/pacman', '-S', '--needed', '--noconfirm'], 'python'],
 ]) {
   test(distro, () => {
     const packages = ['BASE', 'CLIENT'].flatMap(s => script.match(new RegExp('^' + kind + '_' + s + '="([^"]+)"', 'm'))[1].split(' '));
@@ -22,4 +22,12 @@ test('unsupported distro and untrusted os-release strings never select an execut
   assert.equal(dependencyCommand('ID=opensuse'), null);
   assert.equal(dependencyCommand('ID="$(touch /tmp/test)"'), null);
   assert.equal(dependencyCommand('ID=unknown\nOTHER=ubuntu'), null);
+});
+
+test('SteamOS never selects a privileged package manager', () => {
+  for (const id of ['ID=steamos\\nID_LIKE=arch', 'ID="steamos"\\nID_LIKE=arch']) {
+    const osRelease = id.replace('\\n', '\n');
+    assert.equal(dependencyCommand(osRelease), null);
+    assert.equal(dependencyCommand(osRelease, true), null);
+  }
 });

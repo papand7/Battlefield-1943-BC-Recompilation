@@ -82,7 +82,12 @@ const kManagers = {
   pacman: ['/usr/bin/pacman', '-S', '--needed', '--noconfirm'],
 };
 
+function isSteamOS(osRelease) {
+  return /^ID\s*=\s*["']?steamos["']?\s*$/im.test(osRelease);
+}
 function distroManager(osRelease) {
+  // SteamOS is immutable; do not invoke pacman on the host.
+  if (isSteamOS(osRelease)) return null;
   const values = {};
   for (const line of osRelease.split(/\r?\n/)) {
     const m = /^(ID|ID_LIKE)=(.*)$/.exec(line);
@@ -104,16 +109,26 @@ function dependencyCommand(osRelease, bootstrap = false) {
   return [...kManagers[manager], ...packages];
 }
 
-function systemDependencyCommand(bootstrap) {
-  if (process.platform !== 'linux') return null;
+function readOSRelease() {
   let osRelease = '';
   try { osRelease = fs.readFileSync('/etc/os-release', 'utf8'); }
   catch { try { osRelease = fs.readFileSync('/usr/lib/os-release', 'utf8'); } catch { /* unknown distro */ } }
-  return dependencyCommand(osRelease, bootstrap);
+  return osRelease;
 }
 
 async function installDependencies(bootstrap, log) {
-  const install = systemDependencyCommand(bootstrap);
+  const osRelease = process.platform === 'linux' ? readOSRelease() : '';
+  if (isSteamOS(osRelease)) {
+    const apt = dependencyCommand('ID=ubuntu', false).join(' ');
+    throw new Error('SteamOS uses an immutable system. Keep it read-only; do not install packages on the host. ' +
+      'In Desktop Mode use an existing Distrobox Ubuntu 24.04 container, or create one with:\n' +
+      '  distrobox create --name battlefield-build --image ubuntu:24.04\n' +
+      '  distrobox enter battlefield-build\n' +
+      'Inside the container: sudo apt-get update && sudo ' + apt +
+      '\nRun the launcher from that container (AppImage --appimage-extract-and-run if FUSE is unavailable), then retry INSTALL. ' +
+      'Use the same container to run the games.');
+  }
+  const install = process.platform === 'linux' ? dependencyCommand(osRelease, bootstrap) : null;
   if (!install) throw new Error('Automatic package installation is not supported on this system. Install the missing tools using your system package manager, then press INSTALL again.');
   const manual = 'Run this in a terminal, then press INSTALL again:\n  sudo ' + install.join(' ');
   for (const executable of ['/usr/bin/pkexec', install[0]]) {

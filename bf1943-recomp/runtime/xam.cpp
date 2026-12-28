@@ -173,6 +173,7 @@ std::atomic<uint16_t> g_auto_buttons{0};  // held by the game-side automation (b
 float g_mouse_sensitivity = 1.0f;  // --mouse-sens
 bool g_mouse_invert = false;       // --invert-mouse
 bool g_mouse_pitch_by_stick = false;  // (kernel.h: Bad Company sets it, bfbc1_game.cpp)
+bool g_mouse_direct_aim = true;  // title-specific direct aim can opt out
 bool g_scene_fx_own_shadows = true;   // (kernel.h: Bad Company keeps the game's shadow map)
 float g_plane_mouse_sensitivity = 1.0f;
 float g_aim_mouse_sensitivity = 1.0f;
@@ -649,7 +650,7 @@ static std::atomic<bool> g_local_flying{false};
 bool rt::SimulatedKeyDown(int vk) { return TestKeyDown(vk); }
 void rt::AimMouseAdd(long dx, long dy) {
   static const bool off = std::getenv("BF_NO_MOUSE_AIM") != nullptr;
-  if (off) return;
+  if (off || !g_mouse_direct_aim) return;
   std::lock_guard lock(g_aim_mouse_mutex);
   g_aim_dx += double(dx), g_aim_dy += double(dy);
 }
@@ -659,7 +660,7 @@ void rt::AimMouseReset() {
 }
 bool rt::AimMouseTake(double& dx, double& dy, bool& stale) {
   static const bool off = std::getenv("BF_NO_MOUSE_AIM") != nullptr;
-  if (off) return false;
+  if (off || !g_mouse_direct_aim) return false;
   {
     std::lock_guard lock(g_aim_mouse_mutex);
     dx = g_aim_dx, dy = g_aim_dy;
@@ -683,7 +684,7 @@ bool rt::AimMouseOwnsLook() {
   // does not run at all; a mouse-only run must not drop it.
   const int64_t last = g_aim_last_ns.load(std::memory_order_relaxed);
   const bool fresh = last != 0 && SteadyNs() - last <= kAimStaleNs;
-  return !off && fresh && g_aim_seen.load(std::memory_order_relaxed) && g_present &&
+  return !off && g_mouse_direct_aim && fresh && g_aim_seen.load(std::memory_order_relaxed) && g_present &&
          !g_in_menus.load(std::memory_order_relaxed) && !g_level_menu.load(std::memory_order_relaxed) &&
          LocalVehicle() == kOnFoot;
 }
