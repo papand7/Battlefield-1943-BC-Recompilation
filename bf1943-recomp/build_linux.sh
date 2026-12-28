@@ -45,6 +45,10 @@ XEX_SHA1_105=1c1f22606fa1eff15bf0409214279118dc805c28 # v1.05
 
 GAME= OUT= SERVER=0 JOBS= RECOMPILE=0 BC=0 BC_TREE=
 OS=$(uname -s)
+# Finder-launched apps do not inherit the interactive Homebrew PATH.
+if [ "$OS" = Darwin ]; then
+  export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+fi
 PLAT=linux; [ "$OS" = Darwin ] && PLAT=macos
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { printf 'error: %s\n' "$*"; exit 1; }
@@ -188,7 +192,7 @@ install_hint() {
   if [ "$OS" = Darwin ]; then
     echo "Install them with:"
     echo "  xcode-select --install"
-    echo "  brew install cmake ninja python glslang spirv-tools"
+    echo "  brew install cmake ninja python pkg-config glslang spirv-tools"
     [ $SERVER = 1 ] || echo "  and the Vulkan SDK (MoltenVK, universal): https://vulkan.lunarg.com/sdk/home#mac"
     return
   fi
