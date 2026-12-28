@@ -8,6 +8,7 @@
  */
 
 #include "xenia/ui/vulkan/vulkan_device.h"
+#include "xenia/ui/vulkan/vulkan_portability_subset.h"
 
 #include "xenia/base/assert.h"
 #include "xenia/base/logging.h"
@@ -322,8 +323,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
                  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES>
       features_1_3;
   VulkanFeatures<
-      VkPhysicalDevicePortabilitySubsetFeaturesKHR,
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR>
+      PortabilitySubsetFeatures, kPortabilitySubsetFeaturesType>
       features_KHR_portability_subset;
   VkPhysicalDeviceDriverPropertiesKHR properties_1_2_KHR_driver_properties = {
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
