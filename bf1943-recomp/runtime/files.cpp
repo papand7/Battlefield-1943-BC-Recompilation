@@ -140,6 +140,11 @@ uint32_t OpenFile(uint32_t handle_out, uint32_t access, uint32_t attrs, uint32_t
     SetIosb(iosb, STATUS_OBJECT_PATH_NOT_FOUND, 0);
     return STATUS_OBJECT_PATH_NOT_FOUND;
   }
+#ifndef _WIN32
+  // Resolve the on-disk spelling before checking whether this is a directory.
+  // CreateFileW already resolves file paths on POSIX, but the directory check did not.
+  host = posixfs::Resolve(host);
+#endif
   bool want_write = access & (GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA);
   bool is_game = host.native().rfind(g_game_root.native(), 0) == 0;
   std::error_code ec;

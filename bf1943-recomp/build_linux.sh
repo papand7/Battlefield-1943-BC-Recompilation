@@ -197,6 +197,17 @@ install_hint() {
     return
   fi
   local apt="sudo apt install $APT_BASE $APT_CLIENT"
+  # SteamOS shares Arch's package manager, not its writable system layout.
+  case " $DISTRO " in
+    *" steamos "*)
+      echo "SteamOS: keep the operating system read-only. Build and run in an Ubuntu 24.04 Distrobox container instead."
+      echo "  distrobox create --name battlefield-build --image ubuntu:24.04"
+      echo "  distrobox enter battlefield-build"
+      echo "Inside the container:"
+      echo "  sudo apt update"
+      echo "  ${apt% }"
+      return ;;
+  esac
   local dnf="sudo dnf install $DNF_BASE $DNF_CLIENT"
   local pac="sudo pacman -S --needed $PAC_BASE $PAC_CLIENT"
   case " $DISTRO " in
