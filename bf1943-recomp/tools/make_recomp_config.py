@@ -193,7 +193,7 @@ def main():
         if ppc.exists():
             shutil.rmtree(ppc)
         ppc.mkdir()
-        run([a.recomp, cfg.name, os.path.relpath(a.ppc_context, gen)], cwd=gen, log=ana / 'xenonrecomp_log.txt')
+        run([a.recomp, cfg.name, pathlib.Path(os.path.relpath(a.ppc_context, gen)).as_posix()], cwd=gen, log=ana / 'xenonrecomp_log.txt')
         fixes = run([sys.executable, '-I', TOOLS / 'fix_truncated_functions.py', ppc])
         new = {}
         for adr, size in re.findall(r'address = 0x([0-9A-F]+), size = 0x([0-9A-F]+)', fixes):

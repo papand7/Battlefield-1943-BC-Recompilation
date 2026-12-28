@@ -18,8 +18,8 @@ A folder (default out_dir build/release/BF1943-PC):
   Launcher/        the packed launcher (npm run pack in launcher/)
   src/             this tree's sources (Battlefield 1943 and the code both games
                    share), the compiled shaders (build/xenia_shaders, so players
-                   need no shader compiler), XenonRecomp.exe (tools/bin) and the
-                   recompiler config (generated/*.toml and the switch tables)
+                   need no shader compiler), the native configuration tools (tools/bin); the launcher creates
+                   game-derived configuration locally if it is absent
   src-bfbc1/       ../bfbc1-recomp: Battlefield: Bad Company's sources and config
   README.txt
 """
@@ -100,21 +100,28 @@ def stage(out, src_name='src', bc_name='src-bfbc1', binaries=True):
     # (The Linux release: build_linux.sh builds the shaders and XenonRecomp
     # when they aren't there.)
     shaders = os.path.join(ROOT, 'build', 'xenia_shaders')
-    recomp = os.path.join(ROOT, 'build', 'xenonrecomp-clang', 'XenonRecomp', 'XenonRecomp.exe')
-    # Both checks come before anything is staged: a missing tool on Windows must
-    # not leave a half-filled staging folder behind.
+    rt = os.path.join(ROOT, 'build', 'recomp-tools')
+    native = {
+        'XenonRecomp.exe': os.path.join(rt, 'XenonRecomp', 'XenonRecomp', 'XenonRecomp.exe'),
+        'XenonAnalyse.exe': os.path.join(rt, 'XenonRecomp', 'XenonAnalyse', 'XenonAnalyse.exe'),
+        'xex_dump.exe': os.path.join(rt, 'xex_dump.exe'),
+    }
+    # Clean Windows packages must be able to generate the config locally.
     if os.name == 'nt':
         if not os.path.isdir(shaders):
             sys.exit('build/xenia_shaders missing: run tools/build_xenia_shaders.py first')
-        if not os.path.isfile(recomp):
-            sys.exit('XenonRecomp.exe missing: build thirdparty/XenonRecomp first (see the README)')
+        missing = [name for name, tool in native.items() if not os.path.isfile(tool)]
+        if missing:
+            sys.exit('Missing configuration tools: ' + ', '.join(missing) +
+                     '; build tools/xex_dump in build/recomp-tools (targets XenonAnalyse XenonRecomp xex_dump)')
     if os.path.isdir(shaders):
         shutil.copytree(shaders, os.path.join(src, 'build', 'xenia_shaders'))
-    if not os.path.isfile(recomp):
-        return
-    os.makedirs(os.path.join(src, 'tools', 'bin'), exist_ok=True)
-    shutil.copy2(recomp, os.path.join(src, 'tools', 'bin', 'XenonRecomp.exe'))
-    check_includes(out)
+    if os.name == 'nt':
+        bin_dir = os.path.join(src, 'tools', 'bin')
+        os.makedirs(bin_dir, exist_ok=True)
+        for name, tool in native.items():
+            shutil.copy2(tool, os.path.join(bin_dir, name))
+        check_includes(out)
 
 
 def check_includes(out):

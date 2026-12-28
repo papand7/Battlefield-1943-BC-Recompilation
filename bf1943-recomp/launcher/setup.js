@@ -293,6 +293,54 @@ function run(cmd, args, opts, onLine, sink) {
   });
 }
 
+// A clean packaged release has no game-derived config or jump tables.
+// Generate them from the player's validated copy using the bundled native tools.
+async function prepareRecompile(p, game, tools, log, runCommand = run) {
+  const gen = path.join(p.tree, 'generated');
+  const cfgIn = path.join(gen, p.game.config);
+  const tables = path.join(gen, 'analysis', game + '_switch_tables_all.toml');
+  const bin = path.join(p.src, 'tools', 'bin');
+  const rt = path.join(p.src, 'build', 'recomp-tools');
+  const recomp = firstExisting([path.join(bin, 'XenonRecomp.exe'),
+    path.join(rt, 'XenonRecomp', 'XenonRecomp', 'XenonRecomp.exe'),
+    path.join(p.src, 'build', 'xenonrecomp-clang', 'XenonRecomp', 'XenonRecomp.exe')]);
+  const context = path.join(p.src, 'thirdparty', 'XenonRecomp', 'XenonUtils', 'ppc_context.h');
+  if (!recomp) throw new Error('XenonRecomp.exe is missing from the build files.');
+  fs.mkdirSync(gen, { recursive: true });
+  const xex = path.join(p.data, 'default.xex');
+  if (!fs.existsSync(cfgIn) || !fs.existsSync(tables)) {
+    const analyse = firstExisting([path.join(bin, 'XenonAnalyse.exe'),
+      path.join(rt, 'XenonRecomp', 'XenonAnalyse', 'XenonAnalyse.exe')]);
+    const dump = firstExisting([path.join(bin, 'xex_dump.exe'), path.join(rt, 'xex_dump.exe')]);
+    if (!analyse || !dump) throw new Error('Configuration tools are missing from the build files. Download the latest launcher.');
+    const generator = path.join(p.src, 'tools', 'make_recomp_config.py');
+    log('Preparing the recompiler configuration from your game files…');
+    try {
+      await runCommand(tools.python, ['-I', generator, '--title', game, '--xex', xex,
+        '--gen', gen, '--analyse', analyse, '--recomp', recomp, '--xex-dump', dump,
+        '--ppc-context', context], {}, log);
+      if (!fs.existsSync(cfgIn) || !fs.existsSync(tables) ||
+          !fs.existsSync(path.join(gen, 'ppc', 'ppc_recomp_shared.h'))) {
+        throw new Error('The recompiler configuration was not generated completely.');
+      }
+    } catch (e) {
+      // The generator writes the config before it finishes; never reuse an incomplete result.
+      fs.rmSync(cfgIn, { force: true });
+      throw e;
+    }
+    return; // make_recomp_config.py already recompiles the game.
+  }
+  const cfg = fs.readFileSync(cfgIn, 'utf8').replace(/^file_path = ".*"$/m,
+    () => 'file_path = "' + xex.replace(/\\/g, '/') + '"');
+  const cfgOut = path.join(gen, p.game.config.replace('.toml', '.local.toml'));
+  fs.writeFileSync(cfgOut, cfg);
+  fs.mkdirSync(path.join(gen, 'ppc'), { recursive: true });
+  let n = 0;
+  const header = path.relative(gen, context).split(path.sep).join('/');
+  await runCommand(recomp, [path.basename(cfgOut), header], { cwd: gen },
+    (line) => { if (++n % 200 === 0) log(line); });
+}
+
 // ---- the steps ----------------------------------------------------------------------
 function status(launcherDir, game, searchDir) {
   const p = paths(launcherDir, game);
@@ -363,25 +411,8 @@ async function setup(launcherDir, game, gamePath, send) {
     if (missing.length) throw new Error('Still missing: ' + missing.map((k) => kToolNames[k]).join(', ') + '. Restart the launcher and try again.');
   });
 
-  // 3. Recompile: the config with this PC's path to default.xex.
-  await step('recompile', 'Recompiling the game code…', async () => {
-    const gen = path.join(p.tree, 'generated');
-    const cfgIn = path.join(gen, p.game.config);
-    const cfg = fs.readFileSync(cfgIn, 'utf8').replace(/^file_path = ".*"$/m,
-      `file_path = "${path.join(p.data, 'default.xex').replace(/\\/g, '/')}"`);
-    const cfgOut = path.join(gen, p.game.config.replace('.toml', '.local.toml'));
-    fs.writeFileSync(cfgOut, cfg);
-    const recomp = firstExisting([path.join(p.src, 'tools', 'bin', 'XenonRecomp.exe'),
-      path.join(p.src, 'build', 'xenonrecomp-clang', 'XenonRecomp', 'XenonRecomp.exe')]);
-    if (!recomp) throw new Error('XenonRecomp.exe is missing from the build files.');
-    fs.mkdirSync(path.join(gen, 'ppc'), { recursive: true });
-    let n = 0;
-    // Paths relative to generated/: XenonRecomp finds the config's folder by
-    // '/' only and crashes on an absolute Windows path.
-    const header = path.relative(gen, path.join(p.src, 'thirdparty', 'XenonRecomp', 'XenonUtils', 'ppc_context.h'));
-    await run(recomp, [path.basename(cfgOut), header.split(path.sep).join('/')], { cwd: gen },
-      (line) => { if (++n % 200 === 0) log(line); });
-  });
+  // 3. Generate or reuse the user's config, then recompile.
+  await step('recompile', 'Recompiling the game code…', () => prepareRecompile(p, game, tools, log));
 
   // 4. Build.
   await step('build', 'Building the game (about 20-60 minutes)…', async () => {
@@ -472,5 +503,5 @@ function patchMenu(launcherDir, gameData, userDir) {
   });
 }
 
-module.exports = { paths, findGameFiles, checkDefaultXex, status, setup, patchMenu, findTools, buildNavgen,
+module.exports = { paths, findGameFiles, checkDefaultXex, status, setup, patchMenu, findTools, buildNavgen, prepareRecompile,
   kToolNames, kGames };

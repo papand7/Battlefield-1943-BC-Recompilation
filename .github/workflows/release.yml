@@ -110,15 +110,20 @@ jobs:
           "VULKAN_SDK=$($sdk.FullName)" >> $env:GITHUB_ENV
       - name: Build shader headers
         run: python bf1943-recomp/tools/build_xenia_shaders.py bf1943-recomp/thirdparty/xenia/src bf1943-recomp/build/xenia_shaders
-      - name: Build XenonRecomp
+      - name: Build configuration tools
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cmake -S bf1943-recomp/thirdparty/XenonRecomp -B bf1943-recomp/build/xenonrecomp-clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_POLICY_VERSION_MINIMUM=3.5 || exit /b 1
-          cmake --build bf1943-recomp/build/xenonrecomp-clang --target XenonRecomp || exit /b 1
+          cmake -S bf1943-recomp/tools/xex_dump -B bf1943-recomp/build/recomp-tools -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_POLICY_VERSION_MINIMUM=3.5 || exit /b 1
+          cmake --build bf1943-recomp/build/recomp-tools --target XenonAnalyse XenonRecomp xex_dump || exit /b 1
       - run: npm ci
         working-directory: bf1943-recomp/launcher
+      - name: Test Windows launcher configuration setup
+        working-directory: bf1943-recomp/launcher
+        run: node --test tests/setup_windows_test.js
+      - name: Test clean Windows source staging
+        run: python bf1943-recomp/tools/tests/test_make_release.py
       - name: Windows launcher
         run: python bf1943-recomp/tools/make_release.py "${{ runner.temp }}/out"
       - name: Upload to the release
