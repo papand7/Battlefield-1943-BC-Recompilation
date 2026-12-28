@@ -9,3 +9,7 @@ set(CMAKE_CXX_STANDARD 17)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../thirdparty/XenonRecomp XenonRecomp)
 add_executable(xex_dump xex_dump.cpp)
 target_link_libraries(xex_dump PRIVATE XenonUtils)
+
+# XenonUtils uses the static MSVC runtime. Match it in the executable as well
+# (clang-cl/lld-link otherwise rejects MD_DynamicRelease vs MT_StaticRelease).
+set_property(TARGET xex_dump PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
